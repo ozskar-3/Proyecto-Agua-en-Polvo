@@ -2,6 +2,7 @@ import { useContext } from 'react';
 import { renderHook, act } from '@testing-library/react';
 import { describe, test, expect, beforeEach } from 'vitest';
 import { CartProvider, CartContext } from '../context/CartContext';
+import { productoAguaPolvo } from '../data/productos';
 
 const wrapper = ({ children }) => <CartProvider>{children}</CartProvider>;
 
@@ -58,6 +59,31 @@ describe('Pruebas unitarias para CartContext.jsx', () => {
         });
 
         expect(result.current.carrito.length).toBe(0);
+    });
+
+
+    test('No permite añadir más unidades que el stock disponible', () => {
+        const { result } = renderHook(() => useContext(CartContext), { wrapper });
+        const stock = productoAguaPolvo.stock;
+
+        for (let i = 0; i < stock + 2; i++) {
+            act(() => { result.current.agregarAlCarrito(productoAguaPolvo); });
+        }
+
+        expect(result.current.carrito[0].cantidad).toBe(stock);
+        expect(result.current.stockDisponible(productoAguaPolvo.id)).toBe(0);
+    });
+
+    test('Descuenta el stock al confirmar la compra y vacía el carrito', () => {
+        const { result } = renderHook(() => useContext(CartContext), { wrapper });
+
+        act(() => { result.current.agregarAlCarrito(productoAguaPolvo); });
+        act(() => { result.current.agregarAlCarrito(productoAguaPolvo); });
+        act(() => { result.current.confirmarCompra(); });
+
+        expect(result.current.carrito).toEqual([]);
+        expect(result.current.stock[productoAguaPolvo.id]).toBe(productoAguaPolvo.stock - 2);
+        expect(JSON.parse(localStorage.getItem('stock'))[productoAguaPolvo.id]).toBe(productoAguaPolvo.stock - 2);
     });
 
 });

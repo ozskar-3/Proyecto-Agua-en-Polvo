@@ -26,3 +26,9 @@ export const esCvvValido = (cvv) => {
     const regexCvv = /^\d{3}$/;
     return regexCvv.test(cvv);
 };
+
+export const esDireccionValida = (direccion) => {
+    // Calle y número, ej: "Av. Siempre Viva 742"
+    const texto = (direccion || '').trim();
+    return texto.length >= 5 && /[a-zA-ZÀ-ÿ]/.test(texto) && /\d/.test(texto);
+};
