@@ -1,161 +1,193 @@
 import { createContext, useState, useEffect, useCallback } from 'react';
-import { crearCredenciales, verificarPassword } from '../utils/seguridad';
-import { esNombreValido, esEmailValido, esPasswordValida } from '../utils/validation';
-
-// Cuenta de administrador que se crea automáticamente si no existe ninguna.
-export const ADMIN_POR_DEFECTO = {
-    nombre: 'Administrador',
-    email: 'admin@refrescosexpress.cl',
-    password: 'AdminRefrescos2026',
-};
+import {
+  apiRegistrarUsuario,
+  apiLoginUsuario,
+  apiListarUsuarios,
+  apiActualizarUsuario,
+  apiEliminarUsuario,
+  normalizarUsuario,
+} from '../services/usuarioApi';
+import { esNombreValido, esEmailValido } from '../utils/validation';
 
 export const AuthContext = createContext({ usuario: null });
 
-const leerJSON = (storage, clave, porDefecto) => {
-    try {
-        const valor = storage.getItem(clave);
-        return valor ? JSON.parse(valor) : porDefecto;
-    } catch {
-        return porDefecto;
-    }
+const leerSesion = () => {
+  try {
+    const valor = sessionStorage.getItem('usuarioLogueado');
+    return valor ? normalizarUsuario(JSON.parse(valor)) : null;
+  } catch {
+    return null;
+  }
 };
 
-const nuevoId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-
-// Datos que se guardan en la sesión: nunca la contraseña ni su hash
-const datosPublicos = ({ id, nombre, email, rol }) => ({ id, nombre, email, rol });
-
 export const AuthProvider = ({ children }) => {
-    const [usuarios, setUsuarios] = useState(() => leerJSON(localStorage, 'usuarios', []));
-    const [usuario, setUsuario] = useState(() => leerJSON(sessionStorage, 'usuarioLogueado', null));
+  const [usuario, setUsuario] = useState(leerSesion);
+  const [usuarios, setUsuarios] = useState([]);
+  const [cargandoUsuarios, setCargandoUsuarios] = useState(false);
 
-    useEffect(() => {
-        localStorage.setItem('usuarios', JSON.stringify(usuarios));
-    }, [usuarios]);
+  useEffect(() => {
+    if (usuario) {
+      sessionStorage.setItem('usuarioLogueado', JSON.stringify(usuario));
+    } else {
+      sessionStorage.removeItem('usuarioLogueado');
+    }
+  }, [usuario]);
 
-    useEffect(() => {
-        if (usuario) sessionStorage.setItem('usuarioLogueado', JSON.stringify(usuario));
-        else sessionStorage.removeItem('usuarioLogueado');
-    }, [usuario]);
+  const validarBasico = ({ nombre, email }) => {
+    if (!esNombreValido(nombre)) return 'Nombre inválido (solo letras y espacios).';
+    if (!esEmailValido(email)) return 'Correo inválido.';
+    return null;
+  };
 
-    // Al iniciar: migrar usuarios antiguos (texto plano, sin id/rol) y crear el admin por defecto
-    useEffect(() => {
-        let cancelado = false;
-        (async () => {
-            const actuales = leerJSON(localStorage, 'usuarios', []);
-            let cambio = false;
-            const migrados = await Promise.all(actuales.map(async (u) => {
-                if (u.password === undefined && u.id && u.rol) return u;
-                cambio = true;
-                const { password, ...resto } = u;
-                const credenciales = password !== undefined ? await crearCredenciales(password) : {};
-                return { ...resto, ...credenciales, id: u.id || nuevoId(), rol: u.rol || 'cliente' };
-            }));
-            if (!migrados.some(u => u.rol === 'admin')) {
-                cambio = true;
-                migrados.push({
-                    id: nuevoId(),
-                    nombre: ADMIN_POR_DEFECTO.nombre,
-                    email: ADMIN_POR_DEFECTO.email,
-                    rol: 'admin',
-                    ...(await crearCredenciales(ADMIN_POR_DEFECTO.password)),
-                });
-            }
-            if (cambio && !cancelado) setUsuarios(migrados);
-        })();
-        return () => { cancelado = true; };
-    }, []);
+  const registrar = async ({ nombre, email, password, telefono = '', direccion = '' }) => {
+    const error = validarBasico({ nombre, email });
+    if (error) return { ok: false, error };
+    if (!password || password.length < 6) {
+      return { ok: false, error: 'La contraseña debe tener al menos 6 caracteres.' };
+    }
 
-    const emailEnUso = (email, exceptoId) =>
-        usuarios.some(u => u.email.toLowerCase() === email.toLowerCase() && u.id !== exceptoId);
+    try {
+      const creado = await apiRegistrarUsuario({
+        nombre,
+        email,
+        password,
+        telefono,
+        direccion,
+      });
+      return { ok: true, usuario: creado };
+    } catch (err) {
+      return { ok: false, error: err.message || 'No se pudo registrar el usuario.' };
+    }
+  };
 
-    const validarDatos = ({ nombre, email }, exceptoId) => {
-        if (!esNombreValido(nombre)) return 'Nombre inválido (solo letras y espacios).';
-        if (!esEmailValido(email)) return 'Correo inválido.';
-        if (emailEnUso(email, exceptoId)) return 'El correo ya está registrado.';
-        return null;
-    };
+  const login = async (email, password) => {
+    try {
+      const encontrado = await apiLoginUsuario(email, password);
+      setUsuario(encontrado);
+      return { ok: true, usuario: encontrado };
+    } catch (err) {
+      return { ok: false, error: err.message || 'Credenciales incorrectas.' };
+    }
+  };
 
-    const registrar = async ({ nombre, email, password }) => {
-        const error = validarDatos({ nombre, email });
-        if (error) return { ok: false, error };
-        if (!esPasswordValida(password)) return { ok: false, error: 'La contraseña requiere mínimo 14 caracteres.' };
+  const logout = useCallback(() => {
+    setUsuario(null);
+    setUsuarios([]);
+  }, []);
 
-        const nuevo = { id: nuevoId(), nombre: nombre.trim(), email: email.trim(), rol: 'cliente', ...(await crearCredenciales(password)) };
-        setUsuarios(prev => [...prev, nuevo]);
-        return { ok: true };
-    };
+  const cargarUsuarios = useCallback(async () => {
+    setCargandoUsuarios(true);
+    try {
+      const lista = await apiListarUsuarios();
+      setUsuarios(lista);
+      return { ok: true, usuarios: lista };
+    } catch (err) {
+      return { ok: false, error: err.message || 'No se pudieron cargar los usuarios.' };
+    } finally {
+      setCargandoUsuarios(false);
+    }
+  }, []);
 
-    const login = async (email, password) => {
-        const encontrado = usuarios.find(u => u.email.toLowerCase() === email.trim().toLowerCase());
-        if (!(await verificarPassword(encontrado, password))) {
-            return { ok: false, error: 'Credenciales incorrectas o usuario no existe.' };
-        }
-        const publico = datosPublicos({ ...encontrado, rol: encontrado.rol || 'cliente' });
-        setUsuario(publico);
-        return { ok: true, usuario: publico };
-    };
+  // PUT /api/v1/usuarios/{id} exige password >= 6 en RegistroUsuarioRequest.
+  // Si el usuario no escribe contraseña nueva, enviamos una contraseña de respaldo si la tenemos en sesión.
+  const actualizarPerfil = async ({
+    nombre,
+    email,
+    telefono,
+    direccion,
+    passwordActual,
+    passwordNueva,
+  }) => {
+    if (!usuario?.id) return { ok: false, error: 'Debes iniciar sesión.' };
+    const error = validarBasico({ nombre, email });
+    if (error) return { ok: false, error };
 
-    const logout = useCallback(() => setUsuario(null), []);
+    const passwordAEnviar = passwordNueva?.trim() || passwordActual?.trim() || '';
+    if (passwordAEnviar.length < 6) {
+      return {
+        ok: false,
+        error: 'Ingresa tu contraseña actual o una nueva de al menos 6 caracteres para guardar.',
+      };
+    }
 
-    // Perfil del usuario conectado (R.7)
-    const actualizarPerfil = async ({ nombre, email, passwordActual, passwordNueva }) => {
-        if (!usuario) return { ok: false, error: 'Debes iniciar sesión.' };
-        const actual = usuarios.find(u => u.id === usuario.id);
-        if (!actual) return { ok: false, error: 'El usuario ya no existe.' };
+    try {
+      const actualizado = await apiActualizarUsuario(usuario.id, {
+        nombre,
+        email,
+        password: passwordAEnviar,
+        telefono: telefono ?? usuario.telefono ?? '',
+        direccion: direccion ?? usuario.direccion ?? '',
+      });
+      const sesionActualizada = { ...usuario, ...actualizado };
+      setUsuario(sesionActualizada);
+      setUsuarios((prev) => prev.map((u) => (u.id === actualizado.id ? actualizado : u)));
+      return { ok: true, usuario: sesionActualizada };
+    } catch (err) {
+      return { ok: false, error: err.message || 'No se pudo actualizar el perfil.' };
+    }
+  };
 
-        const error = validarDatos({ nombre, email }, actual.id);
-        if (error) return { ok: false, error };
+  const esAdmin = usuario?.rol === 'admin';
 
-        let credenciales = {};
-        if (passwordNueva) {
-            if (!(await verificarPassword(actual, passwordActual))) return { ok: false, error: 'La contraseña actual no es correcta.' };
-            if (!esPasswordValida(passwordNueva)) return { ok: false, error: 'La nueva contraseña requiere mínimo 14 caracteres.' };
-            credenciales = await crearCredenciales(passwordNueva);
-        }
+  const actualizarUsuario = async (id, { nombre, email, password, telefono, direccion }) => {
+    if (!esAdmin) return { ok: false, error: 'No autorizado.' };
+    const error = validarBasico({ nombre, email });
+    if (error) return { ok: false, error };
+    if (!password || password.length < 6) {
+      return {
+        ok: false,
+        error: 'Ingresa una contraseña de al menos 6 caracteres para actualizar el usuario.',
+      };
+    }
 
-        const actualizado = { ...actual, nombre: nombre.trim(), email: email.trim(), ...credenciales };
-        setUsuarios(prev => prev.map(u => (u.id === actual.id ? actualizado : u)));
-        setUsuario(datosPublicos(actualizado));
-        return { ok: true };
-    };
+    try {
+      const actualizado = await apiActualizarUsuario(id, {
+        nombre,
+        email,
+        password,
+        telefono,
+        direccion,
+      });
+      setUsuarios((prev) => prev.map((u) => (u.id === id ? actualizado : u)));
+      if (id === usuario.id) {
+        setUsuario((prev) => ({ ...prev, ...actualizado }));
+      }
+      return { ok: true, usuario: actualizado };
+    } catch (err) {
+      return { ok: false, error: err.message || 'No se pudo actualizar el usuario.' };
+    }
+  };
 
-    // Administración de usuarios (R.11)
-    const esAdmin = usuario?.rol === 'admin';
-    const listaUsuarios = usuarios.map(datosPublicos);
+  const eliminarUsuario = async (id) => {
+    if (!esAdmin) return { ok: false, error: 'No autorizado.' };
+    if (id === usuario.id) return { ok: false, error: 'No puedes eliminar tu propia cuenta.' };
 
-    const actualizarUsuario = (id, { nombre, email, rol }) => {
-        if (!esAdmin) return { ok: false, error: 'No autorizado.' };
-        const error = validarDatos({ nombre, email }, id);
-        if (error) return { ok: false, error };
-        if (!['cliente', 'admin'].includes(rol)) return { ok: false, error: 'Rol inválido.' };
-        if (id === usuario.id && rol !== 'admin') return { ok: false, error: 'No puedes quitarte tu propio rol de administrador.' };
+    try {
+      await apiEliminarUsuario(id);
+      setUsuarios((prev) => prev.filter((u) => u.id !== id));
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err.message || 'No se pudo eliminar el usuario.' };
+    }
+  };
 
-        setUsuarios(prev => prev.map(u => (u.id === id ? { ...u, nombre: nombre.trim(), email: email.trim(), rol } : u)));
-        if (id === usuario.id) setUsuario({ ...usuario, nombre: nombre.trim(), email: email.trim(), rol });
-        return { ok: true };
-    };
-
-    const eliminarUsuario = (id) => {
-        if (!esAdmin) return { ok: false, error: 'No autorizado.' };
-        if (id === usuario.id) return { ok: false, error: 'No puedes eliminar tu propia cuenta.' };
-        setUsuarios(prev => prev.filter(u => u.id !== id));
-        return { ok: true };
-    };
-
-    return (
-        <AuthContext.Provider value={{
-            usuario,
-            esAdmin,
-            usuarios: listaUsuarios,
-            registrar,
-            login,
-            logout,
-            actualizarPerfil,
-            actualizarUsuario,
-            eliminarUsuario,
-        }}>
-            {children}
-        </AuthContext.Provider>
-    );
+  return (
+    <AuthContext.Provider
+      value={{
+        usuario,
+        esAdmin,
+        usuarios,
+        cargandoUsuarios,
+        registrar,
+        login,
+        logout,
+        cargarUsuarios,
+        actualizarPerfil,
+        actualizarUsuario,
+        eliminarUsuario,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
 };

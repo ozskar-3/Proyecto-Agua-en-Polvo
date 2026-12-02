@@ -1,13 +1,23 @@
-import { useState, useContext } from 'react';
+import { useState, useContext, useEffect } from 'react';
 import { Navigate } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 
 function FilaUsuario({ u, esYo, onGuardar, onEliminar }) {
   const [editando, setEditando] = useState(false);
-  const [form, setForm] = useState({ nombre: u.nombre, email: u.email, rol: u.rol });
+  const [form, setForm] = useState({
+    nombre: u.nombre,
+    email: u.email,
+    telefono: u.telefono || '',
+    direccion: u.direccion || '',
+    password: '',
+  });
+  const [guardando, setGuardando] = useState(false);
 
-  const guardar = () => {
-    if (onGuardar(u.id, form)) setEditando(false);
+  const guardar = async () => {
+    setGuardando(true);
+    const ok = await onGuardar(u.id, form);
+    setGuardando(false);
+    if (ok) setEditando(false);
   };
 
   if (!editando) {
@@ -15,9 +25,7 @@ function FilaUsuario({ u, esYo, onGuardar, onEliminar }) {
       <tr>
         <td className="ps-4 fw-semibold text-dark">
           {u.nombre}
-          {esYo && (
-            <span className="badge rounded-pill bg-dark text-white ms-2">Tú</span>
-          )}
+          {esYo && <span className="badge rounded-pill bg-dark text-white ms-2">Tú</span>}
         </td>
         <td className="text-muted">{u.email}</td>
         <td>
@@ -34,7 +42,13 @@ function FilaUsuario({ u, esYo, onGuardar, onEliminar }) {
             type="button"
             className="btn btn-outline-dark btn-pill btn-sm px-3 me-2"
             onClick={() => {
-              setForm({ nombre: u.nombre, email: u.email, rol: u.rol });
+              setForm({
+                nombre: u.nombre,
+                email: u.email,
+                telefono: u.telefono || '',
+                direccion: u.direccion || '',
+                password: '',
+              });
               setEditando(true);
             }}
           >
@@ -58,46 +72,61 @@ function FilaUsuario({ u, esYo, onGuardar, onEliminar }) {
       <td className="ps-4">
         <input
           aria-label="Nombre"
-          className="form-control form-control-sm rounded-3"
+          className="form-control form-control-sm rounded-3 mb-1"
+          placeholder="Nombre"
           value={form.nombre}
           onChange={(e) =>
             setForm({ ...form, nombre: e.target.value.replace(/[0-9]/g, '') })
           }
+        />
+        <input
+          aria-label="Contraseña"
+          type="password"
+          className="form-control form-control-sm rounded-3"
+          placeholder="Contraseña (mín. 6)"
+          value={form.password}
+          onChange={(e) => setForm({ ...form, password: e.target.value })}
         />
       </td>
       <td>
         <input
           aria-label="Correo"
           type="email"
-          className="form-control form-control-sm rounded-3"
+          className="form-control form-control-sm rounded-3 mb-1"
           value={form.email}
           onChange={(e) => setForm({ ...form, email: e.target.value })}
         />
+        <input
+          aria-label="Teléfono"
+          className="form-control form-control-sm rounded-3"
+          placeholder="Teléfono"
+          value={form.telefono}
+          onChange={(e) => setForm({ ...form, telefono: e.target.value })}
+        />
       </td>
       <td>
-        <select
-          aria-label="Rol"
-          className="form-select form-select-sm rounded-3"
-          value={form.rol}
-          onChange={(e) => setForm({ ...form, rol: e.target.value })}
-          disabled={esYo}
-        >
-          <option value="cliente">Cliente</option>
-          <option value="admin">Admin</option>
-        </select>
+        <input
+          aria-label="Dirección"
+          className="form-control form-control-sm rounded-3"
+          placeholder="Dirección"
+          value={form.direccion}
+          onChange={(e) => setForm({ ...form, direccion: e.target.value })}
+        />
       </td>
       <td className="text-end text-nowrap pe-4">
         <button
           type="button"
           className="btn btn-success btn-pill btn-sm px-3 me-2 fw-semibold"
           onClick={guardar}
+          disabled={guardando}
         >
-          Guardar
+          {guardando ? 'Guardando...' : 'Guardar'}
         </button>
         <button
           type="button"
           className="btn btn-outline-secondary btn-pill btn-sm px-3"
           onClick={() => setEditando(false)}
+          disabled={guardando}
         >
           Cancelar
         </button>
@@ -107,9 +136,22 @@ function FilaUsuario({ u, esYo, onGuardar, onEliminar }) {
 }
 
 export default function Admin() {
-  const { usuario, esAdmin, usuarios, actualizarUsuario, eliminarUsuario } =
-    useContext(AuthContext);
+  const {
+    usuario,
+    esAdmin,
+    usuarios,
+    cargandoUsuarios,
+    cargarUsuarios,
+    actualizarUsuario,
+    eliminarUsuario,
+  } = useContext(AuthContext);
   const [mensaje, setMensaje] = useState(null);
+
+  useEffect(() => {
+    if (usuario && esAdmin) {
+      cargarUsuarios();
+    }
+  }, [usuario, esAdmin, cargarUsuarios]);
 
   if (!usuario) return <Navigate to="/login" replace />;
   if (!esAdmin) {
@@ -122,8 +164,8 @@ export default function Admin() {
     );
   }
 
-  const onGuardar = (id, datos) => {
-    const r = actualizarUsuario(id, datos);
+  const onGuardar = async (id, datos) => {
+    const r = await actualizarUsuario(id, datos);
     setMensaje(
       r.ok
         ? { tipo: 'success', texto: 'Usuario actualizado.' }
@@ -132,9 +174,9 @@ export default function Admin() {
     return r.ok;
   };
 
-  const onEliminar = (u) => {
+  const onEliminar = async (u) => {
     if (!window.confirm(`¿Eliminar al usuario ${u.nombre} (${u.email})?`)) return;
-    const r = eliminarUsuario(u.id);
+    const r = await eliminarUsuario(u.id);
     setMensaje(
       r.ok
         ? { tipo: 'success', texto: 'Usuario eliminado.' }
@@ -149,9 +191,7 @@ export default function Admin() {
     <div className="container my-4 my-md-5 text-start">
       <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
         <div>
-          <span className="badge bg-danger rounded-pill px-3 py-1 mb-1">
-            PANEL DE GESTIÓN
-          </span>
+          <span className="badge bg-danger rounded-pill px-3 py-1 mb-1">PANEL DE GESTIÓN</span>
           <h2 className="fw-bold text-dark mb-0">Administración de Usuarios</h2>
           <p className="text-muted small mb-0">
             Gestiona cuentas registradas y permisos del sistema
@@ -190,20 +230,34 @@ export default function Admin() {
               <tr>
                 <th className="py-3 ps-4 border-0">Nombre</th>
                 <th className="py-3 border-0">Correo</th>
-                <th className="py-3 border-0">Rol</th>
+                <th className="py-3 border-0">Rol / Dirección</th>
                 <th className="py-3 pe-4 text-end border-0">Acciones</th>
               </tr>
             </thead>
             <tbody>
-              {usuarios.map((u) => (
-                <FilaUsuario
-                  key={u.id}
-                  u={u}
-                  esYo={u.id === usuario.id}
-                  onGuardar={onGuardar}
-                  onEliminar={onEliminar}
-                />
-              ))}
+              {cargandoUsuarios ? (
+                <tr>
+                  <td colSpan="4" className="text-center py-4 text-muted">
+                    Cargando usuarios desde el microservicio...
+                  </td>
+                </tr>
+              ) : usuarios.length === 0 ? (
+                <tr>
+                  <td colSpan="4" className="text-center py-4 text-muted">
+                    No hay usuarios registrados.
+                  </td>
+                </tr>
+              ) : (
+                usuarios.map((u) => (
+                  <FilaUsuario
+                    key={u.id}
+                    u={u}
+                    esYo={u.id === usuario.id}
+                    onGuardar={onGuardar}
+                    onEliminar={onEliminar}
+                  />
+                ))
+              )}
             </tbody>
           </table>
         </div>

@@ -2,14 +2,49 @@ import { useState, useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 
+const PAISES_TELEFONO = [
+  { codigo: '+56', etiqueta: '🇨🇱 +56', nombre: 'Chile', maxDigitos: 9, ejemplo: '912341234' },
+  { codigo: '+86', etiqueta: '🇨🇳 +86', nombre: 'China', maxDigitos: 11, ejemplo: '13800138000' },
+  { codigo: '+52', etiqueta: '🇲🇽 +52', nombre: 'México', maxDigitos: 10, ejemplo: '5512345678' },
+  { codigo: '+54', etiqueta: '🇦🇷 +54', nombre: 'Argentina', maxDigitos: 10, ejemplo: '1123456789' },
+  { codigo: '+57', etiqueta: '🇨🇴 +57', nombre: 'Colombia', maxDigitos: 10, ejemplo: '3001234567' },
+  { codigo: '+51', etiqueta: '🇵🇪 +51', nombre: 'Perú', maxDigitos: 9, ejemplo: '912345678' },
+  { codigo: '+598', etiqueta: '🇺🇾 +598', nombre: 'Uruguay', maxDigitos: 8, ejemplo: '91234567' },
+  { codigo: '+1', etiqueta: '🇺🇸 +1', nombre: 'EE. UU. / Canadá', maxDigitos: 10, ejemplo: '5551234567' },
+  { codigo: '+34', etiqueta: '🇪🇸 +34', nombre: 'España', maxDigitos: 9, ejemplo: '612345678' },
+];
+
 export default function Login() {
   const navigate = useNavigate();
   const { login, registrar } = useContext(AuthContext);
 
   const [loginForm, setLoginForm] = useState({ email: '', password: '' });
-  const [regForm, setRegForm] = useState({ nombre: '', email: '', password: '' });
+  const [codigoPais, setCodigoPais] = useState('+56');
+  const [telefonoNumero, setTelefonoNumero] = useState('');
+  const [regForm, setRegForm] = useState({
+    nombre: '',
+    email: '',
+    password: '',
+    direccion: '',
+  });
   const [estadoLogin, setEstadoLogin] = useState({ tipo: '', mensaje: '' });
   const [estadoRegistro, setEstadoRegistro] = useState({ tipo: '', mensaje: '' });
+
+  const paisActual =
+    PAISES_TELEFONO.find((p) => p.codigo === codigoPais) || PAISES_TELEFONO[0];
+
+  const handleCambiarPais = (e) => {
+    const nuevoCodigo = e.target.value;
+    const nuevoPais =
+      PAISES_TELEFONO.find((p) => p.codigo === nuevoCodigo) || PAISES_TELEFONO[0];
+    setCodigoPais(nuevoCodigo);
+    setTelefonoNumero((prev) => prev.slice(0, nuevoPais.maxDigitos));
+  };
+
+  const handleCambiarTelefono = (e) => {
+    const soloDigitos = e.target.value.replace(/\D/g, '').slice(0, paisActual.maxDigitos);
+    setTelefonoNumero(soloDigitos);
+  };
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -34,7 +69,21 @@ export default function Login() {
     e.preventDefault();
     setEstadoRegistro({ tipo: '', mensaje: '' });
 
-    const resultado = await registrar(regForm);
+    if (telefonoNumero && telefonoNumero.length !== paisActual.maxDigitos) {
+      setEstadoRegistro({
+        tipo: 'danger',
+        mensaje: `Para ${paisActual.nombre} (${paisActual.codigo}) el número debe tener ${paisActual.maxDigitos} dígitos.`,
+      });
+      return;
+    }
+
+    const telefonoCompleto = telefonoNumero ? `${codigoPais}${telefonoNumero}` : '';
+
+    const resultado = await registrar({
+      ...regForm,
+      telefono: telefonoCompleto,
+    });
+
     if (!resultado.ok) {
       setEstadoRegistro({
         tipo: 'danger',
@@ -47,7 +96,9 @@ export default function Login() {
       tipo: 'success',
       mensaje: 'Usuario creado con éxito. Ya puedes iniciar sesión.',
     });
-    setRegForm({ nombre: '', email: '', password: '' });
+    setRegForm({ nombre: '', email: '', password: '', direccion: '' });
+    setCodigoPais('+56');
+    setTelefonoNumero('');
   };
 
   return (
@@ -97,9 +148,7 @@ export default function Login() {
               </div>
 
               <div className="mb-4">
-                <label className="form-label small fw-semibold text-muted">
-                  Contraseña
-                </label>
+                <label className="form-label small fw-semibold text-muted">Contraseña</label>
                 <input
                   type="password"
                   placeholder="Tu contraseña"
@@ -177,13 +226,56 @@ export default function Login() {
                 />
               </div>
 
+              <div className="mb-3">
+                <label className="form-label small fw-semibold text-white-50">
+                  Teléfono ({paisActual.nombre}: {paisActual.maxDigitos} dígitos)
+                </label>
+                <div className="input-group">
+                  <select
+                    aria-label="Código de país"
+                    className="form-select rounded-start-3 py-2"
+                    style={{ maxWidth: '115px' }}
+                    value={codigoPais}
+                    onChange={handleCambiarPais}
+                  >
+                    {PAISES_TELEFONO.map((item) => (
+                      <option key={item.codigo} value={item.codigo}>
+                        {item.etiqueta}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={paisActual.maxDigitos}
+                    placeholder={paisActual.ejemplo}
+                    aria-label="Número de teléfono"
+                    className="form-control rounded-end-3 py-2"
+                    value={telefonoNumero}
+                    onChange={handleCambiarTelefono}
+                  />
+                </div>
+              </div>
+
+              <div className="mb-3">
+                <label className="form-label small fw-semibold text-white-50">Dirección</label>
+                <input
+                  type="text"
+                  placeholder="Av. Libertad 123, Viña del Mar"
+                  aria-label="Dirección"
+                  className="form-control rounded-3 py-2"
+                  value={regForm.direccion}
+                  onChange={(e) => setRegForm({ ...regForm, direccion: e.target.value })}
+                />
+              </div>
+
               <div className="mb-4">
                 <label className="form-label small fw-semibold text-white-50">
-                  Contraseña (mínimo 14 caracteres)
+                  Contraseña (mínimo 6 caracteres)
                 </label>
                 <input
                   type="password"
-                  placeholder="Mínimo 14 caracteres"
+                  placeholder="Mínimo 6 caracteres"
                   aria-label="Contraseña de registro"
                   className="form-control rounded-3 py-2"
                   value={regForm.password}
