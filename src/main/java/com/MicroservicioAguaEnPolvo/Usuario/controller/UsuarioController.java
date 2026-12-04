@@ -11,12 +11,13 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
-import java.util.HashMap;
-import java.util.Map;
-import org.springframework.http.ResponseEntity;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/usuarios")
@@ -40,7 +41,7 @@ public class UsuarioController {
 
         String token = jwtService.generarToken(
                 usuario.email(),
-                usuario.rol() != null ? usuario.rol().toString() : "cliente",
+                usuario.rol() != null ? usuario.rol().name() : "CLIENTE",
                 usuario.id()
         );
 
@@ -59,26 +60,29 @@ public class UsuarioController {
     }
 
     @GetMapping
-    @Operation(summary = "Listar todos los usuarios")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Listar todos los usuarios (solo ADMIN)")
     public ResponseEntity<List<UsuarioResponse>> listarTodos() {
         return ResponseEntity.ok(usuarioService.listarTodos());
     }
 
     @GetMapping("/{id}")
     @Operation(summary = "Obtener un usuario por su ID")
-    public ResponseEntity<UsuarioResponse> obtenerPorId(@PathVariable Long id) {
-        return ResponseEntity.ok(usuarioService.obtenerPorId(id));
+    public ResponseEntity<UsuarioResponse> obtenerPorId(@PathVariable Long id, Authentication authentication) {
+        return ResponseEntity.ok(usuarioService.obtenerPorIdSeguro(id, authentication));
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Actualizar datos de un usuario")
     public ResponseEntity<UsuarioResponse> actualizar(@PathVariable Long id,
-                                                      @Valid @RequestBody RegistroUsuarioRequest request) {
-        return ResponseEntity.ok(usuarioService.actualizar(id, request));
+                                                      @Valid @RequestBody RegistroUsuarioRequest request,
+                                                      Authentication authentication) {
+        return ResponseEntity.ok(usuarioService.actualizarSeguro(id, request, authentication));
     }
 
     @DeleteMapping("/{id}")
-    @Operation(summary = "Eliminar un usuario por su ID")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Eliminar un usuario por su ID (solo ADMIN)")
     public ResponseEntity<Void> eliminar(@PathVariable Long id) {
         usuarioService.eliminar(id);
         return ResponseEntity.noContent().build();

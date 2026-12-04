@@ -39,16 +39,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         final String jwt = authHeader.substring(7);
 
-        if (jwtService.esTokenValido(jwt) && SecurityContextHolder.getContext().getAuthentication() == null) {
-            var claims = jwtService.extraerClaims(jwt);
-            String email = claims.getSubject();
-            String rol = String.valueOf(claims.get("rol")).toUpperCase();
+        try {
+            if (jwtService.esTokenValido(jwt) && SecurityContextHolder.getContext().getAuthentication() == null) {
+                var claims = jwtService.extraerClaims(jwt);
+                String email = claims.getSubject();
+                Object rolClaim = claims.get("rol");
+                String rol = (rolClaim != null) ? rolClaim.toString().toUpperCase() : "CLIENTE";
 
-            var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + rol));
-            var authToken = new UsernamePasswordAuthenticationToken(email, null, authorities);
-            authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + rol));
+                var authToken = new UsernamePasswordAuthenticationToken(email, null, authorities);
+                authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
-            SecurityContextHolder.getContext().setAuthentication(authToken);
+                SecurityContextHolder.getContext().setAuthentication(authToken);
+            }
+        } catch (Exception e) {
+            SecurityContextHolder.clearContext();
         }
 
         filterChain.doFilter(request, response);
