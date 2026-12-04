@@ -1,6 +1,21 @@
-import { useState, useContext, useEffect } from 'react';
+import { useState, useContext, useEffect, useCallback } from 'react';
 import { Navigate } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
+import {
+  obtenerProductos,
+  crearProducto,
+  actualizarProducto,
+  eliminarProducto,
+} from '../services/catalogoApi';
+
+const FORM_PRODUCTO_INICIAL = {
+  nombre: '',
+  descripcion: '',
+  categoria: '',
+  precio: '',
+  stock: '',
+  activo: true,
+};
 
 function FilaUsuario({ u, esYo, onGuardar, onEliminar }) {
   const [editando, setEditando] = useState(false);
@@ -145,13 +160,37 @@ export default function Admin() {
     actualizarUsuario,
     eliminarUsuario,
   } = useContext(AuthContext);
+
   const [mensaje, setMensaje] = useState(null);
+
+  // Estado del microservicio de catálogo
+  const [productos, setProductos] = useState([]);
+  const [cargandoProductos, setCargandoProductos] = useState(false);
+  const [guardandoProducto, setGuardandoProducto] = useState(false);
+  const [editandoProductoId, setEditandoProductoId] = useState(null);
+  const [formProducto, setFormProducto] = useState(FORM_PRODUCTO_INICIAL);
+
+  const cargarCatalogoAdmin = useCallback(async () => {
+    setCargandoProductos(true);
+    try {
+      const data = await obtenerProductos();
+      setProductos(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setMensaje({
+        tipo: 'danger',
+        texto: err.message || 'No se pudo cargar el catálogo desde el microservicio.',
+      });
+    } finally {
+      setCargandoProductos(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (usuario && esAdmin) {
       cargarUsuarios();
+      cargarCatalogoAdmin();
     }
-  }, [usuario, esAdmin, cargarUsuarios]);
+  }, [usuario, esAdmin, cargarUsuarios, cargarCatalogoAdmin]);
 
   if (!usuario) return <Navigate to="/login" replace />;
   if (!esAdmin) {
@@ -182,6 +221,73 @@ export default function Admin() {
         ? { tipo: 'success', texto: 'Usuario eliminado.' }
         : { tipo: 'danger', texto: r.error }
     );
+  };
+
+  const limpiarFormProducto = () => {
+    setEditandoProductoId(null);
+    setFormProducto(FORM_PRODUCTO_INICIAL);
+  };
+
+  const onSubmitProducto = async (e) => {
+    e.preventDefault();
+    setGuardandoProducto(true);
+
+    const payload = {
+      nombre: formProducto.nombre.trim(),
+      descripcion: formProducto.descripcion.trim(),
+      categoria: formProducto.categoria.trim(),
+      precio: Number(formProducto.precio),
+      stock: Number(formProducto.stock),
+      activo: Boolean(formProducto.activo),
+    };
+
+    try {
+      if (editandoProductoId !== null) {
+        await actualizarProducto(editandoProductoId, payload);
+        setMensaje({ tipo: 'success', texto: 'Producto actualizado en el catálogo.' });
+      } else {
+        await crearProducto(payload);
+        setMensaje({ tipo: 'success', texto: 'Producto creado en el catálogo.' });
+      }
+      limpiarFormProducto();
+      await cargarCatalogoAdmin();
+    } catch (err) {
+      setMensaje({
+        tipo: 'danger',
+        texto: err.message || 'Error al guardar el producto.',
+      });
+    } finally {
+      setGuardandoProducto(false);
+    }
+  };
+
+  const onEditarProducto = (prod) => {
+    setEditandoProductoId(prod.id);
+    setFormProducto({
+      nombre: prod.nombre || '',
+      descripcion: prod.descripcion || prod.desc || '',
+      categoria: prod.categoria || prod.marca || '',
+      precio: prod.precio ?? '',
+      stock: prod.stock ?? '',
+      activo: prod.activo !== false,
+    });
+  };
+
+  const onEliminarProducto = async (prod) => {
+    if (!window.confirm(`¿Eliminar el producto "${prod.nombre}"?`)) return;
+    try {
+      await eliminarProducto(prod.id);
+      setMensaje({ tipo: 'success', texto: 'Producto eliminado del catálogo.' });
+      if (editandoProductoId === prod.id) {
+        limpiarFormProducto();
+      }
+      await cargarCatalogoAdmin();
+    } catch (err) {
+      setMensaje({
+        tipo: 'danger',
+        texto: err.message || 'Error al eliminar el producto.',
+      });
+    }
   };
 
   const totalAdmins = usuarios.filter((u) => u.rol === 'admin').length;
@@ -223,7 +329,7 @@ export default function Admin() {
         </div>
       )}
 
-      <div className="card border-0 rounded-4 shadow-sm overflow-hidden bg-white">
+      <div className="card border-0 rounded-4 shadow-sm overflow-hidden bg-white mb-5">
         <div className="table-responsive">
           <table className="table table-hover align-middle mb-0">
             <thead style={{ backgroundColor: '#0B0C0E', color: '#ffffff' }}>
@@ -256,6 +362,188 @@ export default function Admin() {
                     onGuardar={onGuardar}
                     onEliminar={onEliminar}
                   />
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Gestión de Productos (Microservicio de Catálogo) */}
+      <div className="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+          <span className="badge bg-dark rounded-pill px-3 py-1 mb-1">MICROSERVICIO CATÁLOGO</span>
+          <h3 className="fw-bold text-dark mb-0">Administración de Productos</h3>
+          <p className="text-muted small mb-0">
+            Crea, edita o elimina productos en el catálogo remoto
+          </p>
+        </div>
+        <div className="bg-white border rounded-4 px-3 py-2 shadow-sm text-center">
+          <div className="small text-muted">Productos</div>
+          <div className="fw-bold fs-5 text-dark">{productos.length}</div>
+        </div>
+      </div>
+
+      <form className="card border-0 rounded-4 shadow-sm p-4 bg-white mb-4" onSubmit={onSubmitProducto}>
+        <div className="row g-3">
+          <div className="col-md-4">
+            <label className="form-label small fw-semibold">Nombre</label>
+            <input
+              type="text"
+              className="form-control rounded-3"
+              placeholder="Ej: Coca-Cola 3.0L"
+              value={formProducto.nombre}
+              onChange={(e) => setFormProducto({ ...formProducto, nombre: e.target.value })}
+              required
+            />
+          </div>
+          <div className="col-md-4">
+            <label className="form-label small fw-semibold">Categoría / Marca</label>
+            <input
+              type="text"
+              className="form-control rounded-3"
+              placeholder="Ej: COCA-COLA"
+              value={formProducto.categoria}
+              onChange={(e) => setFormProducto({ ...formProducto, categoria: e.target.value })}
+              required
+            />
+          </div>
+          <div className="col-md-2">
+            <label className="form-label small fw-semibold">Precio</label>
+            <input
+              type="number"
+              className="form-control rounded-3"
+              min="0"
+              value={formProducto.precio}
+              onChange={(e) => setFormProducto({ ...formProducto, precio: e.target.value })}
+              required
+            />
+          </div>
+          <div className="col-md-2">
+            <label className="form-label small fw-semibold">Stock</label>
+            <input
+              type="number"
+              className="form-control rounded-3"
+              min="0"
+              value={formProducto.stock}
+              onChange={(e) => setFormProducto({ ...formProducto, stock: e.target.value })}
+              required
+            />
+          </div>
+          <div className="col-md-9">
+            <label className="form-label small fw-semibold">Descripción</label>
+            <input
+              type="text"
+              className="form-control rounded-3"
+              placeholder="Descripción breve del producto"
+              value={formProducto.descripcion}
+              onChange={(e) => setFormProducto({ ...formProducto, descripcion: e.target.value })}
+            />
+          </div>
+          <div className="col-md-3 d-flex align-items-end">
+            <div className="form-check">
+              <input
+                type="checkbox"
+                className="form-check-input"
+                id="productoActivoCheck"
+                checked={formProducto.activo}
+                onChange={(e) => setFormProducto({ ...formProducto, activo: e.target.checked })}
+              />
+              <label className="form-check-label small" htmlFor="productoActivoCheck">
+                Producto activo
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-3 d-flex gap-2">
+          <button
+            type="submit"
+            className="btn btn-danger btn-pill btn-sm px-4 fw-bold"
+            disabled={guardandoProducto}
+          >
+            {guardandoProducto
+              ? 'Guardando...'
+              : editandoProductoId !== null
+              ? 'Guardar cambios'
+              : 'Crear producto'}
+          </button>
+          {editandoProductoId !== null && (
+            <button
+              type="button"
+              className="btn btn-outline-secondary btn-pill btn-sm px-3"
+              onClick={limpiarFormProducto}
+              disabled={guardandoProducto}
+            >
+              Cancelar
+            </button>
+          )}
+        </div>
+      </form>
+
+      <div className="card border-0 rounded-4 shadow-sm overflow-hidden bg-white">
+        <div className="table-responsive">
+          <table className="table table-hover align-middle mb-0">
+            <thead style={{ backgroundColor: '#0B0C0E', color: '#ffffff' }}>
+              <tr>
+                <th className="py-3 ps-4 border-0">Producto</th>
+                <th className="py-3 border-0">Categoría</th>
+                <th className="py-3 border-0">Precio / Stock</th>
+                <th className="py-3 pe-4 text-end border-0">Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cargandoProductos ? (
+                <tr>
+                  <td colSpan="4" className="text-center py-4 text-muted">
+                    Cargando productos desde el microservicio...
+                  </td>
+                </tr>
+              ) : productos.length === 0 ? (
+                <tr>
+                  <td colSpan="4" className="text-center py-4 text-muted">
+                    No hay productos registrados en el catálogo.
+                  </td>
+                </tr>
+              ) : (
+                productos.map((p) => (
+                  <tr key={p.id}>
+                    <td className="ps-4">
+                      <div className="fw-semibold text-dark">{p.nombre}</div>
+                      {(p.descripcion || p.desc) && (
+                        <div className="small text-muted">{p.descripcion || p.desc}</div>
+                      )}
+                    </td>
+                    <td>
+                      <span className="badge bg-light text-dark border">
+                        {p.categoria || p.marca || 'GENERAL'}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="fw-semibold text-dark">
+                        ${Number(p.precio || 0).toLocaleString('es-CL')}
+                      </div>
+                      <div className="small text-muted">
+                        Stock: {p.stock ?? 0} · {p.activo === false ? 'Inactivo' : 'Activo'}
+                      </div>
+                    </td>
+                    <td className="text-end text-nowrap pe-4">
+                      <button
+                        type="button"
+                        className="btn btn-outline-dark btn-pill btn-sm px-3 me-2"
+                        onClick={() => onEditarProducto(p)}
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline-danger btn-pill btn-sm px-3"
+                        onClick={() => onEliminarProducto(p)}
+                      >
+                        Eliminar
+                      </button>
+                    </td>
+                  </tr>
                 ))
               )}
             </tbody>

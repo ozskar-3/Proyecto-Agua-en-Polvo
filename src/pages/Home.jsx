@@ -1,16 +1,66 @@
 import { useContext, useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { CartContext } from '../context/CartContext';
-import { productos, productoAguaPolvo, marcasDisponibles } from '../data/productos';
+import {
+  productos as productosLocales,
+  productoAguaPolvo as aguaPolvoLocal,
+  marcasDisponibles as marcasLocales,
+} from '../data/productos';
+import { obtenerProductos } from '../services/catalogoApi';
 import ProductoImagen from '../components/ProductoImagen';
+
+function normalizarProductoApi(item) {
+  return {
+    ...item,
+    marca: item.marca || item.categoria || 'GENERAL',
+    desc: item.desc || item.descripcion || '',
+    precio: Number(item.precio ?? 0),
+    stock: Number(item.stock ?? 0),
+    activo: item.activo !== false,
+  };
+}
 
 export default function Home({ busqueda = '' }) {
   const { carrito, agregarAlCarrito, stockDisponible } = useContext(CartContext);
   const location = useLocation();
 
+  const [listaProductos, setListaProductos] = useState(productosLocales);
+  const [cargandoCatalogo, setCargandoCatalogo] = useState(true);
+  const [errorCatalogo, setErrorCatalogo] = useState('');
   const [filtroMarca, setFiltroMarca] = useState('TODAS');
   const [toastMsg, setToastMsg] = useState('');
   const [productoModal, setProductoModal] = useState(null);
+  const [contacto, setContacto] = useState({ nombre: '', email: '', mensaje: '' });
+
+  useEffect(() => {
+    let activo = true;
+
+    async function cargarCatalogo() {
+      try {
+        setCargandoCatalogo(true);
+        const data = await obtenerProductos({ soloActivos: true });
+        const normalizados = Array.isArray(data) ? data.map(normalizarProductoApi) : [];
+        if (activo && normalizados.length > 0) {
+          setListaProductos(normalizados);
+          setErrorCatalogo('');
+        }
+      } catch (err) {
+        if (activo) {
+          setErrorCatalogo(err.message || 'No se pudo conectar al catálogo');
+          setListaProductos(productosLocales);
+        }
+      } finally {
+        if (activo) {
+          setCargandoCatalogo(false);
+        }
+      }
+    }
+
+    cargarCatalogo();
+    return () => {
+      activo = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (location.hash) {
@@ -25,8 +75,6 @@ export default function Home({ busqueda = '' }) {
       }
     }
   }, [location]);
-
-  const [contacto, setContacto] = useState({ nombre: '', email: '', mensaje: '' });
 
   const handleSubmitContacto = (e) => {
     e.preventDefault();
@@ -51,23 +99,38 @@ export default function Home({ busqueda = '' }) {
     return item ? item.cantidad : 0;
   };
 
-  // Filtrar por marca y por texto del buscador
-  const productosFiltrados = productos.filter((p) => {
+  const marcasDisponibles = [
+    'TODAS',
+    ...Array.from(
+      new Set([
+        ...marcasLocales.filter((m) => m !== 'TODAS'),
+        ...listaProductos.map((p) => p.marca).filter(Boolean),
+      ])
+    ),
+  ];
+
+  const productosFiltrados = listaProductos.filter((p) => {
     const coincideMarca = filtroMarca === 'TODAS' || p.marca === filtroMarca;
     const texto = busqueda.trim().toLowerCase();
     const coincideTexto =
       !texto ||
       p.nombre.toLowerCase().includes(texto) ||
-      p.marca.toLowerCase().includes(texto) ||
+      (p.marca && p.marca.toLowerCase().includes(texto)) ||
       (p.desc && p.desc.toLowerCase().includes(texto));
     return coincideMarca && coincideTexto;
   });
+
+  const productoAguaPolvo =
+    listaProductos.find(
+      (p) =>
+        p.nombre.toLowerCase().includes('agua en polvo') ||
+        (p.marca && p.marca.toLowerCase().includes('polvo'))
+    ) || aguaPolvoLocal;
 
   const stockAguaPolvo = stockDisponible(productoAguaPolvo.id);
 
   return (
     <div className="container my-4 my-md-5">
-      {/* Banners Promocionales (ocultos si estás buscando algo específico) */}
       {!busqueda && (
         <div className="row g-3 mb-5">
           <div className="col-md-6">
@@ -104,13 +167,14 @@ export default function Home({ busqueda = '' }) {
         </div>
       )}
 
-      {/* Sección Catálogo de Bebidas con Filtro por Marca */}
       <section id="coca-cola" className="mb-5">
         <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
           <div>
             <h2 className="mb-0 fw-bold text-dark">Catálogo de Bebidas</h2>
             <p className="text-muted small mb-0">
-              Mostrando {productosFiltrados.length} productos disponibles
+              {cargandoCatalogo
+                ? 'Sincronizando catálogo...'
+                : `Mostrando ${productosFiltrados.length} productos disponibles`}
             </p>
           </div>
           {busqueda && (
@@ -120,8 +184,13 @@ export default function Home({ busqueda = '' }) {
           )}
         </div>
 
+        {errorCatalogo && !cargandoCatalogo && (
+          <div className="alert alert-warning py-2 small">
+            Mostrando catálogo local de respaldo ({errorCatalogo}).
+          </div>
+        )}
+
         <div className="row g-4">
-          {/* APARTADO DE MARCAS */}
           <aside className="col-12 col-md-3">
             <div className="p-3 bg-white rounded-4 shadow-sm border sticky-md-top" style={{ top: '64px', zIndex: 10 }}>
               <h5
@@ -137,8 +206,9 @@ export default function Home({ busqueda = '' }) {
                     <li key={marca} className="mb-2">
                       <button
                         type="button"
-                        className={`btn w-100 text-start fw-bold text-uppercase rounded-3 px-3 py-2 border-0 ${activa ? 'text-white shadow-sm' : 'text-secondary bg-light'
-                          }`}
+                        className={`btn w-100 text-start fw-bold text-uppercase rounded-3 px-3 py-2 border-0 ${
+                          activa ? 'text-white shadow-sm' : 'text-secondary bg-light'
+                        }`}
                         style={{
                           fontSize: '0.82rem',
                           letterSpacing: '0.5px',
@@ -157,7 +227,6 @@ export default function Home({ busqueda = '' }) {
             </div>
           </aside>
 
-          {/* GRILLA DE PRODUCTOS */}
           <div className="col-12 col-md-9">
             {productosFiltrados.length === 0 ? (
               <div className="bg-white rounded-4 p-5 text-center border shadow-sm">
@@ -238,11 +307,12 @@ export default function Home({ busqueda = '' }) {
                           <div className="mt-2 pt-2 border-top">
                             <div className="d-flex align-items-center justify-content-between mb-2">
                               <span className="fs-5 fw-bold text-dark">
-                                ${prod.precio.toLocaleString('es-CL')}
+                                ${Number(prod.precio || 0).toLocaleString('es-CL')}
                               </span>
                               <span
-                                className={`small fw-semibold ${agotado ? 'text-danger' : 'text-success'
-                                  }`}
+                                className={`small fw-semibold ${
+                                  agotado ? 'text-danger' : 'text-success'
+                                }`}
                               >
                                 {agotado ? 'Agotado' : `${disponible} disp.`}
                               </span>
@@ -267,7 +337,6 @@ export default function Home({ busqueda = '' }) {
         </div>
       </section>
 
-      {/* Sección Agua en Polvo */}
       <section id="agua-polvo" className="my-5">
         <div className="bg-white rounded-4 shadow-sm border p-4 p-md-5">
           <div className="row align-items-center g-4">
@@ -278,11 +347,14 @@ export default function Home({ busqueda = '' }) {
                 <p className="text-muted mb-3">{productoAguaPolvo.desc}</p>
                 <div className="d-flex align-items-center gap-3 mb-4">
                   <span className="fs-3 fw-bold text-dark">
-                    ${productoAguaPolvo.precio.toLocaleString('es-CL')}
+                    ${Number(productoAguaPolvo.precio || 0).toLocaleString('es-CL')}
                   </span>
                   <span
-                    className={`badge rounded-pill ${stockAguaPolvo > 0 ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger'
-                      }`}
+                    className={`badge rounded-pill ${
+                      stockAguaPolvo > 0
+                        ? 'bg-success-subtle text-success'
+                        : 'bg-danger-subtle text-danger'
+                    }`}
                   >
                     {stockAguaPolvo > 0 ? `${stockAguaPolvo} unidades disponibles` : 'Sin stock'}
                   </span>
@@ -300,7 +372,7 @@ export default function Home({ busqueda = '' }) {
             <div className="col-md-6 text-center">
               <img
                 id="AguaEnPolvo"
-                src={productoAguaPolvo.img}
+                src={productoAguaPolvo.img || aguaPolvoLocal.img}
                 className="img-fluid rounded-4 shadow-sm"
                 alt="Agua en Polvo"
                 style={{ maxHeight: '300px', objectFit: 'contain' }}
@@ -310,7 +382,6 @@ export default function Home({ busqueda = '' }) {
         </div>
       </section>
 
-      {/* Formulario de Contacto */}
       <section id="contacto" className="my-5">
         <h2 className="text-center mb-4 fw-bold">Contáctanos para Pedidos Especiales</h2>
         <div className="row justify-content-center">
@@ -380,7 +451,6 @@ export default function Home({ busqueda = '' }) {
         </a>
       </div>
 
-      {/* Modal de Vista Rápida del Producto */}
       {productoModal && (
         <div
           className="modal d-block"
@@ -406,7 +476,7 @@ export default function Home({ busqueda = '' }) {
                 <h4 className="fw-bold mt-3">{productoModal.nombre}</h4>
                 <p className="text-muted small">{productoModal.desc}</p>
                 <p className="fs-3 fw-bold text-dark my-3">
-                  ${productoModal.precio.toLocaleString('es-CL')}
+                  ${Number(productoModal.precio || 0).toLocaleString('es-CL')}
                 </p>
                 <button
                   type="button"
@@ -427,7 +497,6 @@ export default function Home({ busqueda = '' }) {
         </div>
       )}
 
-      {/* Notificación flotante tipo App */}
       {toastMsg && (
         <div className="app-toast">
           <span>{toastMsg}</span>
