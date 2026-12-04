@@ -6,6 +6,7 @@ import {
   apiActualizarUsuario,
   apiEliminarUsuario,
   normalizarUsuario,
+  eliminarToken,
 } from '../services/usuarioApi';
 import { esNombreValido, esEmailValido } from '../utils/validation';
 
@@ -71,8 +72,10 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = useCallback(() => {
+    eliminarToken();
     setUsuario(null);
     setUsuarios([]);
+    localStorage.removeItem('usuario');
   }, []);
 
   const cargarUsuarios = useCallback(async () => {

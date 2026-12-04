@@ -123,7 +123,7 @@ export default function Home({ busqueda = '' }) {
         <div className="row g-4">
           {/* APARTADO DE MARCAS */}
           <aside className="col-12 col-md-3">
-          <div className="p-3 bg-white rounded-4 shadow-sm border sticky-md-top" style={{ top: '64px', zIndex: 10 }}>
+            <div className="p-3 bg-white rounded-4 shadow-sm border sticky-md-top" style={{ top: '64px', zIndex: 10 }}>
               <h5
                 className="fw-bold text-uppercase mb-3 text-muted border-bottom pb-2"
                 style={{ letterSpacing: '1px', fontSize: '0.78rem' }}
@@ -137,9 +137,8 @@ export default function Home({ busqueda = '' }) {
                     <li key={marca} className="mb-2">
                       <button
                         type="button"
-                        className={`btn w-100 text-start fw-bold text-uppercase rounded-3 px-3 py-2 border-0 ${
-                          activa ? 'text-white shadow-sm' : 'text-secondary bg-light'
-                        }`}
+                        className={`btn w-100 text-start fw-bold text-uppercase rounded-3 px-3 py-2 border-0 ${activa ? 'text-white shadow-sm' : 'text-secondary bg-light'
+                          }`}
                         style={{
                           fontSize: '0.82rem',
                           letterSpacing: '0.5px',
@@ -242,9 +241,8 @@ export default function Home({ busqueda = '' }) {
                                 ${prod.precio.toLocaleString('es-CL')}
                               </span>
                               <span
-                                className={`small fw-semibold ${
-                                  agotado ? 'text-danger' : 'text-success'
-                                }`}
+                                className={`small fw-semibold ${agotado ? 'text-danger' : 'text-success'
+                                  }`}
                               >
                                 {agotado ? 'Agotado' : `${disponible} disp.`}
                               </span>
@@ -283,9 +281,8 @@ export default function Home({ busqueda = '' }) {
                     ${productoAguaPolvo.precio.toLocaleString('es-CL')}
                   </span>
                   <span
-                    className={`badge rounded-pill ${
-                      stockAguaPolvo > 0 ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger'
-                    }`}
+                    className={`badge rounded-pill ${stockAguaPolvo > 0 ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger'
+                      }`}
                   >
                     {stockAguaPolvo > 0 ? `${stockAguaPolvo} unidades disponibles` : 'Sin stock'}
                   </span>

@@ -1,5 +1,15 @@
 const BASE_URL =
-  import.meta.env.VITE_API_USUARIO_URL || 'http://54.90.164.107:8081/api/v1/usuarios';
+  import.meta.env.VITE_API_USUARIO_URL || 'http://50.16.112.195:8081/api/v1/usuarios';
+
+const TOKEN_KEY = 'agua_en_polvo_token';
+
+export const guardarToken = (token) => {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+};
+
+export const obtenerToken = () => localStorage.getItem(TOKEN_KEY);
+
+export const eliminarToken = () => localStorage.removeItem(TOKEN_KEY);
 
 const normalizarRol = (rol) => {
   if (!rol) return 'cliente';
@@ -9,15 +19,17 @@ const normalizarRol = (rol) => {
 
 export const normalizarUsuario = (u) => {
   if (!u) return null;
+  // Soporta tanto respuesta plana { id, nombre, ..., token } como { usuario: {...}, token }
+  const datos = u.usuario ? u.usuario : u;
   return {
-    id: u.id,
-    nombre: u.nombre || '',
-    email: u.email || '',
-    telefono: u.telefono || '',
-    direccion: u.direccion || '',
-    rol: normalizarRol(u.rol),
-    activo: u.activo ?? true,
-    fechaCreacion: u.fechaCreacion || null,
+    id: datos.id,
+    nombre: datos.nombre || '',
+    email: datos.email || '',
+    telefono: datos.telefono || '',
+    direccion: datos.direccion || '',
+    rol: normalizarRol(datos.rol),
+    activo: datos.activo ?? true,
+    fechaCreacion: datos.fechaCreacion || null,
   };
 };
 
@@ -43,15 +55,21 @@ const extraerMensajeError = async (res) => {
 };
 
 const peticion = async (path, options = {}) => {
+  const token = obtenerToken();
+
   const res = await fetch(`${BASE_URL}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers || {}),
     },
   });
 
   if (!res.ok) {
+    if (res.status === 401) {
+      eliminarToken();
+    }
     const mensaje = await extraerMensajeError(res);
     throw new Error(mensaje);
   }
@@ -71,6 +89,7 @@ export const apiRegistrarUsuario = async ({ nombre, email, password, telefono, d
       direccion: direccion?.trim() || null,
     }),
   });
+  if (creado?.token) guardarToken(creado.token);
   return normalizarUsuario(creado);
 };
 
@@ -82,6 +101,7 @@ export const apiLoginUsuario = async (email, password) => {
       password,
     }),
   });
+  if (logueado?.token) guardarToken(logueado.token);
   return normalizarUsuario(logueado);
 };
 
