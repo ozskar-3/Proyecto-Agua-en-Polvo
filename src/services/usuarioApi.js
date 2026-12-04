@@ -1,5 +1,5 @@
 const BASE_URL =
-  import.meta.env.VITE_API_USUARIO_URL || 'http://50.16.112.195:8081/api/v1/usuarios';
+  import.meta.env.VITE_API_USUARIO_URL || 'http://98.95.143.7:8081/api/v1/usuarios';
 
 const TOKEN_KEY = 'agua_en_polvo_token';
 

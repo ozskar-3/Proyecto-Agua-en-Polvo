@@ -1,7 +1,7 @@
 // src/services/catalogoApi.js
 const API_URL =
   import.meta.env.VITE_CATALOGO_API_URL ||
-  "http://54.234.96.145:8082/api/productos";
+  "http://98.95.143.7:8082/api/productos";
 
 export async function obtenerProductos({ soloActivos = false } = {}) {
   const url = soloActivos ? `${API_URL}?soloActivos=true` : API_URL;
